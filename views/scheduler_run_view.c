@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <furi_hal.h>
 #include <lib/subghz/devices/devices.h>
+#include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <string.h>
 #include <subghz_scheduler_icons.h>
 #include <gui/elements.h>
@@ -48,8 +49,34 @@ static uint8_t get_text_width_px(Canvas* canvas, FuriString* text) {
     return pixels;
 }
 
+static bool scheduler_run_view_input_callback(InputEvent* event, void* context) {
+    UNUSED(context);
+
+    if(event->type == InputTypePress && event->key == InputKeyOk) {
+        // Only allow background transition if launched via BGLoader
+        if(state && state->app && state->app->is_background_mode) {
+            FURI_LOG_I("RunView", "Requesting background transition - OK pressed");
+            view_dispatcher_send_custom_event(
+                state->app->view_dispatcher, SchedulerCustomEventGoBackground);
+            return true;
+        } else {
+            FURI_LOG_I("RunView", "OK pressed but not in background mode");
+        }
+    }
+
+    return false;
+}
+
 static void scheduler_run_view_draw_callback(Canvas* canvas, void* context) {
     UNUSED(context);
+
+    // Add null pointer protection
+    if(!state) {
+        canvas_clear(canvas);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignCenter, "Loading...");
+        return;
+    }
 
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
@@ -122,23 +149,54 @@ static void scheduler_run_view_draw_callback(Canvas* canvas, void* context) {
         false);
 
     /* ============= NEXT TX COUNTDOWN ============= */
-    canvas_draw_str_aligned(
-        canvas,
-        GUI_MARGIN,
-        GUI_DISPLAY_HEIGHT - GUI_MARGIN - 1,
-        AlignLeft,
-        AlignCenter,
-        "Next TX: ");
-    canvas_draw_str_aligned(
-        canvas,
-        GUI_DISPLAY_WIDTH - GUI_MARGIN,
-        GUI_DISPLAY_HEIGHT - GUI_MARGIN - 1,
-        AlignRight,
-        AlignCenter,
-        furi_string_get_cstr(state->tx_countdown));
+    // Show background option only if we're in background mode
+    if(state->app && state->app->is_background_mode) {
+        // Show countdown on top line
+        canvas_draw_str_aligned(
+            canvas,
+            GUI_MARGIN,
+            GUI_DISPLAY_HEIGHT - GUI_MARGIN - 12,
+            AlignLeft,
+            AlignCenter,
+            "Next TX: ");
+        canvas_draw_str_aligned(
+            canvas,
+            GUI_DISPLAY_WIDTH - GUI_MARGIN,
+            GUI_DISPLAY_HEIGHT - GUI_MARGIN - 12,
+            AlignRight,
+            AlignCenter,
+            furi_string_get_cstr(state->tx_countdown));
+
+        // Background hint on bottom line
+        canvas_draw_str_aligned(
+            canvas,
+            GUI_DISPLAY_WIDTH / 2,
+            GUI_DISPLAY_HEIGHT - GUI_MARGIN - 1,
+            AlignCenter,
+            AlignCenter,
+            "Press OK for Background");
+    } else {
+        // Normal single line display
+        canvas_draw_str_aligned(
+            canvas,
+            GUI_MARGIN,
+            GUI_DISPLAY_HEIGHT - GUI_MARGIN - 1,
+            AlignLeft,
+            AlignCenter,
+            "Next TX: ");
+        canvas_draw_str_aligned(
+            canvas,
+            GUI_DISPLAY_WIDTH - GUI_MARGIN,
+            GUI_DISPLAY_HEIGHT - GUI_MARGIN - 1,
+            AlignRight,
+            AlignCenter,
+            furi_string_get_cstr(state->tx_countdown));
+    }
 }
 
 static void update_countdown(Scheduler* scheduler) {
+    if(!state || !state->tx_countdown) return;
+
     char countdown[16];
     scheduler_get_countdown_fmt(scheduler, countdown, sizeof(countdown));
     furi_string_set(state->tx_countdown, countdown);
@@ -148,7 +206,20 @@ static void scheduler_ui_run_state_alloc(SchedulerApp* app) {
     state = malloc(sizeof(SchedulerUIRunState));
     state->header = furi_string_alloc_set("Schedule Running");
     state->mode = furi_string_alloc_set(mode_text[scheduler_get_mode(app->scheduler)]);
-    state->interval = furi_string_alloc_set(interval_text[scheduler_get_interval(app->scheduler)]);
+
+    // Always display custom interval format
+    char custom_interval_text[20];
+    uint8_t hours = scheduler_get_custom_interval_hours(app->scheduler);
+    uint8_t minutes = scheduler_get_custom_interval_minutes(app->scheduler);
+    if (hours > 0 && minutes > 0) {
+        snprintf(custom_interval_text, sizeof(custom_interval_text), "%dh %dm", hours, minutes);
+    } else if (hours > 0) {
+        snprintf(custom_interval_text, sizeof(custom_interval_text), "%dh", hours);
+    } else {
+        snprintf(custom_interval_text, sizeof(custom_interval_text), "%dm", minutes);
+    }
+    state->interval = furi_string_alloc_set(custom_interval_text);
+
     state->tx_repeats =
         furi_string_alloc_set(tx_repeats_text[scheduler_get_tx_repeats(app->scheduler)]);
     state->file_type =
@@ -157,9 +228,13 @@ static void scheduler_ui_run_state_alloc(SchedulerApp* app) {
     state->tx_countdown = furi_string_alloc();
     state->list_count = scheduler_get_list_count(app->scheduler);
     state->app = app;
+
+    FURI_LOG_I("RunView", "State allocated - background_mode: %s", app->is_background_mode ? "YES" : "NO");
 }
 
 static void scheduler_ui_run_state_free() {
+    if(!state) return;
+
     furi_string_free(state->header);
     furi_string_free(state->mode);
     furi_string_free(state->interval);
@@ -168,6 +243,7 @@ static void scheduler_ui_run_state_free() {
     furi_string_free(state->file_name);
     furi_string_free(state->tx_countdown);
     free(state);
+    state = NULL;
 }
 
 void scheduler_scene_run_on_enter(void* context) {
@@ -176,6 +252,11 @@ void scheduler_scene_run_on_enter(void* context) {
     scheduler_reset(app->scheduler);
     scheduler_ui_run_state_alloc(app);
     subghz_devices_init();
+
+    // Power down CC1101 initially - will be powered up during transmission
+    const SubGhzDevice* device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
+    subghz_devices_sleep(device);
+
     view_dispatcher_switch_to_view(app->view_dispatcher, SchedulerSceneRunSchedule);
 }
 
@@ -192,29 +273,45 @@ void scheduler_scene_run_on_exit(void* context) {
 
 bool scheduler_scene_run_on_event(void* context, SceneManagerEvent event) {
     SchedulerApp* app = context;
-    //static uint32_t prev_time = 0;
+    if(!app || !state) return false;
 
     bool consumed = false;
     bool update = (!app->is_transmitting | scheduler_get_timing_mode(app->scheduler)) &&
                   !(state->tick_counter % 2);
 
     if(event.type == SceneManagerEventTypeTick) {
+        // Reset activity timer on any tick (user interaction implied)
+        app->last_activity_time = furi_hal_rtc_get_timestamp();
+        if(app->display_dimmed && !app->is_background_mode) {
+            notification_message(app->notifications, &sequence_display_backlight_on);
+            app->display_dimmed = false;
+        }
+
         if(update) {
             update_countdown(app->scheduler);
             bool trig = scheduler_time_to_trigger(app->scheduler);
 
             if(trig) {
-                //uint32_t delta = furi_hal_rtc_get_timestamp() - prev_time;
-                //prev_time = furi_hal_rtc_get_timestamp();
-                //FURI_LOG_W(TAG, "TIME DELTA: %lu", delta);
                 scheduler_start_tx(app);
             } else {
                 notification_message(app->notifications, &sequence_blink_red_10);
             }
         }
+
+        // Enable CPU sleep between ticks for power saving
+        if(!app->is_transmitting && !update) {
+            furi_delay_tick(1); // Allow CPU to enter sleep state
+        }
+
         view_dispatcher_switch_to_view(app->view_dispatcher, SchedulerSceneRunSchedule);
         state->tick_counter++;
         consumed = true;
+    } else if(event.type == SceneManagerEventTypeCustom) {
+        if(event.event == SchedulerCustomEventGoBackground) {
+            // Set flag to exit cleanly instead of calling stop directly
+            app->exit_requested = true;
+            consumed = true;
+        }
     }
 
     return consumed;
@@ -225,6 +322,7 @@ SchedulerRunView* scheduler_run_view_alloc() {
     run_view->view = view_alloc();
     view_set_context(run_view->view, run_view);
     view_set_draw_callback(run_view->view, scheduler_run_view_draw_callback);
+    view_set_input_callback(run_view->view, scheduler_run_view_input_callback);
     return run_view;
 }
 

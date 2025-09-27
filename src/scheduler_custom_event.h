@@ -9,4 +9,6 @@ typedef enum {
     SchedulerStartEventSelectFile,
     SchedulerStartRunEvent,
     SchedulerCustomEventErrorBack,
+    SchedulerCustomEventGoBackground,
+    SchedulerCustomEventBackgroundReady,
 } SchedulerCustomEvent;
