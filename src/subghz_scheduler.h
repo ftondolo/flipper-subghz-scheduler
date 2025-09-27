@@ -20,6 +20,7 @@ void scheduler_set_tx_repeats(Scheduler* scheduler, uint8_t tx_repeats);
 void scheduler_set_mode(Scheduler* scheduler, SchedulerTxMode mode);
 void scheduler_set_tx_delay(Scheduler* scheduler, uint8_t tx_delay);
 void scheduler_set_file(Scheduler* scheduler, const char* file_name, int8_t list_count);
+void scheduler_set_custom_interval(Scheduler* scheduler, uint8_t hours, uint8_t minutes);
 
 uint8_t scheduler_get_interval(Scheduler* scheduler);
 uint8_t scheduler_get_tx_repeats(Scheduler* scheduler);
@@ -33,3 +34,5 @@ uint32_t scheduler_get_previous_time(Scheduler* scheduler);
 uint8_t scheduler_get_tx_delay_index(Scheduler* scheduler);
 uint8_t scheduler_get_list_count(Scheduler* scheduler);
 bool scheduler_get_timing_mode(Scheduler* scheduler);
+uint8_t scheduler_get_custom_interval_hours(Scheduler* scheduler);
+uint8_t scheduler_get_custom_interval_minutes(Scheduler* scheduler);

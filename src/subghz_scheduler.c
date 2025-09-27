@@ -9,6 +9,8 @@ struct Scheduler {
     uint16_t tx_delay;
     uint8_t interval;
     uint8_t tx_repeats;
+    uint8_t custom_interval_hours;
+    uint8_t custom_interval_minutes;
     FileTxType file_type;
     uint8_t list_count;
     char* file_name;
@@ -18,8 +20,13 @@ struct Scheduler {
 
 Scheduler* scheduler_alloc() {
     Scheduler* scheduler = malloc(sizeof(Scheduler));
-    scheduler->tx_delay = SchedulerTxDelay100;
+    scheduler->tx_delay = SchedulerTxDelay1000;
     scheduler->tx_repeats = 0;
+    scheduler->custom_interval_hours = 0;
+    scheduler->custom_interval_minutes = 1;
+    scheduler->interval = IntervalCustom;
+    scheduler->mode = SchedulerTxModeOneShot;
+    scheduler->countdown = (scheduler->custom_interval_hours * 3600) + (scheduler->custom_interval_minutes * 60);
     return scheduler;
 }
 
@@ -41,7 +48,11 @@ void scheduler_reset_previous_time(Scheduler* scheduler) {
 void scheduler_set_interval(Scheduler* scheduler, uint8_t interval) {
     furi_assert(scheduler);
     scheduler->interval = interval;
-    scheduler->countdown = interval_second_value[scheduler->interval];
+    if (interval == IntervalCustom) {
+        scheduler->countdown = (scheduler->custom_interval_hours * 3600) + (scheduler->custom_interval_minutes * 60);
+    } else {
+        scheduler->countdown = interval_second_value[scheduler->interval];
+    }
 }
 
 void scheduler_set_timing_mode(Scheduler* scheduler, bool mode) {
@@ -62,6 +73,22 @@ void scheduler_set_mode(Scheduler* scheduler, SchedulerTxMode mode) {
 void scheduler_set_tx_delay(Scheduler* scheduler, uint8_t tx_delay) {
     furi_assert(scheduler);
     scheduler->tx_delay = tx_delay_value[tx_delay];
+}
+
+void scheduler_set_custom_interval(Scheduler* scheduler, uint8_t hours, uint8_t minutes) {
+    furi_assert(scheduler);
+
+    // Validate input: at least one of hours or minutes must be non-zero
+    if (hours == 0 && minutes == 0) {
+        // Default to 1 minute if both are zero
+        minutes = 1;
+    }
+
+    scheduler->custom_interval_hours = hours;
+    scheduler->custom_interval_minutes = minutes;
+    if (scheduler->interval == IntervalCustom) {
+        scheduler->countdown = (hours * 3600) + (minutes * 60);
+    }
 }
 
 static const char* extract_filename(const char* filepath) {
@@ -85,12 +112,18 @@ void scheduler_set_file(Scheduler* scheduler, const char* file_name, int8_t list
 bool scheduler_time_to_trigger(Scheduler* scheduler) {
     furi_assert(scheduler);
     uint32_t current_time = furi_hal_rtc_get_timestamp();
-    uint32_t interval = interval_second_value[scheduler->interval] - 1; // zero index the interval
+    uint32_t interval;
 
-    if((scheduler->mode != SchedulerTxModeImmediate) && !scheduler->previous_run_time) {
+    if (scheduler->interval == IntervalCustom) {
+        interval = (scheduler->custom_interval_hours * 3600) + (scheduler->custom_interval_minutes * 60) - 1;
+    } else {
+        interval = interval_second_value[scheduler->interval] - 1;
+    }
+
+    if(!scheduler->previous_run_time) {
         scheduler->previous_run_time = current_time;
         scheduler->countdown = interval;
-        return false; // Don't trigger immediately
+        return false; // Don't trigger immediately, wait for interval
     }
 
     if(scheduler->countdown == 0) {
@@ -172,4 +205,14 @@ uint8_t scheduler_get_list_count(Scheduler* scheduler) {
 bool scheduler_get_timing_mode(Scheduler* scheduler) {
     furi_assert(scheduler);
     return scheduler->timing_mode;
+}
+
+uint8_t scheduler_get_custom_interval_hours(Scheduler* scheduler) {
+    furi_assert(scheduler);
+    return scheduler->custom_interval_hours;
+}
+
+uint8_t scheduler_get_custom_interval_minutes(Scheduler* scheduler) {
+    furi_assert(scheduler);
+    return scheduler->custom_interval_minutes;
 }

@@ -81,7 +81,8 @@ static void
 
     if(subghz_devices_start_async_tx(device, subghz_transmitter_yield, transmitter)) {
         while(!subghz_devices_is_async_complete_tx(device)) {
-            furi_delay_ms(5);
+            // Use tick-based delay for better CPU power management
+            furi_delay_tick(furi_ms_to_ticks(5));
         }
         subghz_devices_stop_async_tx(device);
     }
@@ -150,11 +151,13 @@ static int32_t scheduler_tx(void* context) {
 
             subghz_transmitter_free(transmitter);
 
-            furi_delay_ms(tx_run->tx_delay);
+            // Use tick-based delay for better CPU power management
+            furi_delay_tick(furi_ms_to_ticks(tx_run->tx_delay));
         }
     } while(tx_run->filetype == SchedulerFileTypePlaylist &&
             flipper_format_read_string(tx_run->fff_head, "sub", tx_run->data));
 
+    // Power down CC1101 after transmission to save power
     subghz_devices_sleep(device);
     subghz_devices_end(device);
     tx_run_free(tx_run);

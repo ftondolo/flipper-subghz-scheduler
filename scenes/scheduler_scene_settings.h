@@ -9,16 +9,14 @@ typedef enum FileTxType {
 static const char* const file_type_text[SchedulerFileTypeNum] = {"Single", "Playlist"};
 
 typedef enum SchedulerTxMode {
-    SchedulerTxModeNormal,
-    SchedulerTxModeImmediate,
+    SchedulerTxModePeriodic,
     SchedulerTxModeOneShot,
     SchedulerTxModeSettingsNum,
 } SchedulerTxMode;
 #define TX_MODE_COUNT SchedulerTxModeSettingsNum
 static const char* const mode_text[SchedulerTxModeSettingsNum] = {
-    "Normal",
-    "Immed.",
-    "1-Shot",
+    "PERIODIC",
+    "SINGLE",
 };
 
 typedef enum SchedulerTimingMode {
@@ -56,6 +54,7 @@ enum Intervals {
     Interval8Hrs,
     Interval12Hrs,
     Interval24Hrs,
+    IntervalCustom,
     IntervalSettingsNum
 };
 
@@ -75,9 +74,10 @@ static const char* const interval_text[INTERVAL_COUNT] = {
     "4 hrs",
     "8 hrs",
     "12 hrs",
-    "24 hrs"};
+    "24 hrs",
+    "Custom"};
 static const uint32_t interval_second_value[INTERVAL_COUNT] =
-    {10, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600, 7200, 14400, 28800, 43200, 86400};
+    {10, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600, 7200, 14400, 28800, 43200, 86400, 0};
 
 #define REPEATS_COUNT 6
 static const char* const tx_repeats_text[REPEATS_COUNT] = {
